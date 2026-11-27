@@ -1,0 +1,44 @@
+<!doctype html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><title>rooMusic · recupero dei brani</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:18px/1.5 system-ui,sans-serif;background:#f6f0df;color:#33291a;text-align:center;padding:24px;box-sizing:border-box}
+h1{font-size:22px;margin:0 0 8px}.bar{height:12px;border-radius:6px;background:#e6dcc0;overflow:hidden;margin:16px auto;max-width:320px}.bar i{display:block;height:100%;width:0;background:#8c5c07;transition:width .2s}
+a{display:inline-block;margin-top:12px;padding:12px 20px;border-radius:12px;background:#8c5c07;color:#fff;text-decoration:none;font-weight:700}</style></head>
+<body><div><h1 id="h">Recupero dei brani di rooMusic</h1><p id="m">Un momento…</p><div class="bar" id="bar" hidden><i id="bi"></i></div><p id="x"></p></div>
+<script>
+/* Pagina sul vecchio indirizzo di rooMusic. Aperta dall'app su roomusic.it, legge i dati che l'app aveva salvato
+   a questo indirizzo e li consegna, un pezzo alla volta, SOLO alla finestra di roomusic.it che l'ha aperta.
+   Non cancella niente e non manda niente altrove. */
+(function(){
+var OK=['https://roomusic.it','https://www.roomusic.it'];
+var $=function(i){return document.getElementById(i)};
+var op=window.opener,to=null,acks={},seq=0;
+function say(t){$('m').textContent=t}
+if(!op){$('h').textContent='rooMusic ora è su roomusic.it';say('Apri rooMusic su roomusic.it: se la usavi già prima, l\'app ti propone «Recupera i brani».');$('x').innerHTML='<a href="https://roomusic.it/">Apri roomusic.it</a>';return}
+function send(o){op.postMessage(o,to)}
+function wait(i){return new Promise(function(res,rej){acks[i]=res;setTimeout(function(){if(acks[i]){delete acks[i];rej(new Error('nessuna risposta'))}},120000)})}
+addEventListener('message',function(e){if(e.source!==op||OK.indexOf(e.origin)<0)return;var d=e.data||{};
+  if(d.t==='via'&&!to){to=e.origin;go()}
+  else if(d.t==='ok'&&e.origin===to){var k=d.i==null?'x':d.i;if(acks[k]){var f=acks[k];delete acks[k];f()}}});
+OK.forEach(function(o){try{op.postMessage({t:'pronto'},o)}catch(e){}});
+say('Collego con roomusic.it…');
+function openDb(){return new Promise(function(res,rej){var nuovo=false,r=indexedDB.open('fonica8');
+  r.onupgradeneeded=function(){nuovo=true;try{r.transaction.abort()}catch(e){}};
+  r.onsuccess=function(){res(r.result)};r.onerror=function(ev){if(nuovo){try{ev.preventDefault()}catch(e){}res(null)}else rej(r.error||new Error('archivio non leggibile'))}})}
+function req(db,st,fn){return new Promise(function(res,rej){var q=fn(db.transaction(st,'readonly').objectStore(st));q.onsuccess=function(){res(q.result)};q.onerror=function(){rej(q.error)}})}
+function ls(){var o={};try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(/^f8_/.test(k))o[k]=localStorage.getItem(k)}}catch(e){}return o}
+async function go(){try{
+  var db=await openDb(),items=ls();
+  if(!db&&!Object.keys(items).length){send({t:'vuoto'});say('A questo indirizzo non ci sono dati di rooMusic.');setTimeout(function(){close()},2500);return}
+  var keys=db?await req(db,'songs',function(s){return s.getAllKeys()}):[];
+  $('bar').hidden=false;send({t:'inizio',n:keys.length});
+  for(var i=0;i<keys.length;i++){var rec=await req(db,'songs',function(s){return s.get(keys[i])});
+    say('Sposto i brani: '+(i+1)+' di '+keys.length);$('bi').style.width=Math.round((i+1)/Math.max(1,keys.length)*100)+'%';
+    if(rec){var w=wait(i);send({t:'song',i:i,rec:rec});await w}}
+  var n=1e6;
+  for(var st of ['settings','models']){if(!db||!db.objectStoreNames.contains(st))continue;var ks=await req(db,st,function(s){return s.getAllKeys()});
+    for(var j=0;j<ks.length;j++){if(typeof ks[j]!=='string')continue;var v=await req(db,st,function(s){return s.get(ks[j])});var w2=wait(++n);send({t:st==='settings'?'set':'model',i:n,k:ks[j],v:v});await w2}}
+  var w3=wait('x');send({t:'ls',items:items});await w3;
+  send({t:'fine'});$('h').textContent='Fatto!';say('I brani sono su roomusic.it. Questa finestra si chiude da sola.');setTimeout(function(){close()},2500);
+}catch(e){send({t:'errore',m:String(e&&e.message||e)});say('Qualcosa non è andato: '+(e&&e.message||e)+'. Chiudi questa finestra e riprova da rooMusic.')}}
+})();
+</script></body></html>
